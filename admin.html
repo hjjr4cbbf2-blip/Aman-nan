@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Aman_nan — админ</title>
+<style>
+body{margin:0;font:16px system-ui,sans-serif;background:#0b1f17;color:#f3ead6;padding:14px;max-width:640px;margin:auto}
+h1{font-size:20px;color:#ffd97a}input,button{font:inherit;border-radius:10px;border:1px solid #2f5a47;padding:10px;box-sizing:border-box}
+input{width:100%;margin:4px 0;background:#fff;color:#111}button{background:#1d7a48;color:#fff}button.off{background:#163528}
+.card{background:#12301f;border:1px solid #2f5a47;border-radius:14px;padding:12px;margin:10px 0}.new{border:2px solid #ffd97a}
+.row{display:flex;gap:6px;flex-wrap:wrap;align-items:center}a{color:#7dffb0}
+</style></head><body>
+<h1>Aman_nan.kg — админ панел</h1>
+<form id="login"><input id="em" type="email" placeholder="Email" autocomplete="username" required><input id="pw" type="password" placeholder="Пароль" autocomplete="current-password" required><button>Войти</button></form>
+<div id="app" hidden><div class="row"><button id="t1">Заказы</button><button id="t2" class="off">Товары и цены</button><button id="out" class="off">Выйти</button></div><p id="sum"></p><div id="box"></div></div>
+<p id="msg"></p>
+<script>
+const U='https://iiyjqbmdsjbegickdkhy.supabase.co',KEY='sb_publishable_-cjpFzms1bobY8iCHVROdQ_HYfGjECK';
+const $=i=>document.getElementById(i);let ses=null,tab=1,timer,seen=0;
+try{ses=JSON.parse(localStorage.getItem('amanAdmin'))}catch(e){}
+const keep=s=>{ses=s;try{s?localStorage.setItem('amanAdmin',JSON.stringify(s)):localStorage.removeItem('amanAdmin')}catch(e){}};
+async function auth(type,body){const r=await fetch(U+'/auth/v1/token?grant_type='+type,{method:'POST',headers:{apikey:KEY,'Content-Type':'application/json'},body:JSON.stringify(body)});if(!r.ok)throw Error('auth');const j=await r.json();keep({a:j.access_token,r:j.refresh_token})}
+async function api(path,o={},again=true){const r=await fetch(U+'/rest/v1/'+path,{...o,headers:{apikey:KEY,Authorization:'Bearer '+ses.a,'Content-Type':'application/json',Prefer:'return=representation'}});
+ if(r.status===401&&again){try{await auth('refresh_token',{refresh_token:ses.r})}catch(e){logout();throw e}return api(path,o,false)}
+ if(!r.ok)throw Error(r.status);return r.json()}
+const el=(tag,text,cls)=>{const e=document.createElement(tag);if(text!=null)e.textContent=text;if(cls)e.className=cls;return e};
+function logout(){keep(null);clearInterval(timer);$('app').hidden=true;$('login').hidden=false}
+const ST={new:'Новый',work:'Готовится',done:'Выдан',cancel:'Отменён'};
+async function orders(){const L=await api('orders?select=*&order=created_at.desc&limit=100');if(tab!==1)return;
+ const top=L.length?L[0].id:0;if(seen&&top>seen){try{navigator.vibrate&&navigator.vibrate(300)}catch(e){}document.title='🔔 Новый заказ!'}seen=top;
+ const today=new Date().toDateString(),d=L.filter(o=>o.status!=='cancel'&&new Date(o.created_at).toDateString()===today);
+ $('sum').textContent='Сегодня: '+d.length+' заказов, '+d.reduce((n,o)=>n+o.total,0)+' сом';
+ $('box').replaceChildren(...(L.length?L.map(o=>{const c=el('div',null,'card'+(o.status==='new'?' new':''));
+  c.append(el('b','№'+o.id+' · '+o.total+' сом · '+ST[o.status]),el('div',new Date(o.created_at).toLocaleString('ru-RU')),el('div',o.name));
+  const a=el('a','📞 +'+o.phone);a.href='tel:'+o.phone;c.append(a,el('div',o.method==='delivery'?'🚐 Доставка: '+o.address:'Самовывоз'));
+  for(const i of o.items)c.append(el('div','• '+i.name+' × '+i.qty+' = '+i.price*i.qty+' сом'));
+  const row=el('div',null,'row');for(const k in ST){const b=el('button',ST[k],k===o.status?'':'off');b.onclick=async()=>{await api('orders?id=eq.'+o.id,{method:'PATCH',body:JSON.stringify({status:k})});orders()};row.append(b)}c.append(row);return c}):[el('p','Заказов пока нет')]))}
+async function goods(){const L=await api('products?select=*&order=sort');$('sum').textContent='Измените и нажмите «Сохранить»';
+ $('box').replaceChildren(...L.map(p=>{const c=el('div',null,'card'),n=el('input'),v=el('input'),row=el('div',null,'row'),on=el('input'),l=el('label','В наличии '),b=el('button','Сохранить');
+  n.value=p.name;v.type='number';v.min=1;v.value=p.price;on.type='checkbox';on.checked=p.active;on.style.width='auto';l.append(on);
+  b.onclick=async()=>{try{const r=await api('products?id=eq.'+p.id,{method:'PATCH',body:JSON.stringify({name:n.value.trim(),price:Math.round(+v.value),active:on.checked})});b.textContent=r.length?'✅ Сохранено':'Нет доступа'}catch(e){b.textContent='Ошибка, проверьте цену'}};
+  row.append(l,b);c.append(n,v,row);return c}))}
+function show(n){tab=n;$('t1').className=n===1?'':'off';$('t2').className=n===2?'':'off';$('box').replaceChildren();(n===1?orders():goods()).catch(()=>$('sum').textContent='Нет связи, повторим')}
+async function start(){const ok=await api('rpc/is_admin',{method:'POST',body:'{}'});if(!ok){logout();$('msg').textContent='Этот email не админ';return}
+ $('login').hidden=true;$('app').hidden=false;$('msg').textContent='';show(1);clearInterval(timer);timer=setInterval(()=>tab===1&&orders().catch(()=>{}),15000)}
+$('login').onsubmit=async e=>{e.preventDefault();try{await auth('password',{email:$('em').value.trim(),password:$('pw').value});await start()}catch(x){$('msg').textContent='Неверный email или пароль'}};
+$('t1').onclick=()=>show(1);$('t2').onclick=()=>show(2);$('out').onclick=logout;
+if(ses)start().catch(()=>logout());
+</script></body></html>
